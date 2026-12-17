@@ -3,8 +3,8 @@
 > **Regla de tokens:** Mantener este archivo por debajo de **150 líneas**. Para historial detallado, consultar el final de [BITACORA.md](./BITACORA.md).
 
 ## Estado Actual
-- **Versión:** **`v0.2.0`** — **Fases 0 a 6 completadas** en `main` y `develop`, publicadas en GitHub (`https://github.com/Ricardo0501/FastFinder`).
-- **Calidad:** `npm run build` OK (`3.17s`), `cargo fmt --all -- --check` OK, `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), `cargo test --workspace` (**30/30 tests en verde**).
+- **Versión:** **`v0.2.0`** — **Fases 0 a 6 completadas** en `main` y `develop`, con fix multiplataforma de Clippy (`ubuntu-22.04` / `macos-latest`) aplicado tras la verificación de CI.
+- **Calidad:** `cargo fmt --all -- --check` OK, `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), `cargo test --workspace` (**30/30 tests en verde**).
 
 ## Entorno Local Verificado
 - **SO:** Windows (x86_64), shell sin elevación (`IsAdmin=False`). Disco `C:\` NTFS (`1854.4 GB`, `1085.1 GB` libres).

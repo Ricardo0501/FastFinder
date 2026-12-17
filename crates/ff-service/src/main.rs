@@ -95,14 +95,23 @@ fn cmd_run(
                 }
                 Err(e) => {
                     eprintln!("Snapshot inválido ({e}), reconstruyendo índice...");
-                    build_fresh_index(drive, path.clone(), &mut backend_label, &mut usn_info)?
+                    let built = build_fresh_index(drive, path.clone())?;
+                    backend_label = built.backend_label;
+                    usn_info = built.usn_info;
+                    built.index
                 }
             }
         } else {
-            build_fresh_index(drive, path.clone(), &mut backend_label, &mut usn_info)?
+            let built = build_fresh_index(drive, path.clone())?;
+            backend_label = built.backend_label;
+            usn_info = built.usn_info;
+            built.index
         }
     } else {
-        build_fresh_index(drive, path.clone(), &mut backend_label, &mut usn_info)?
+        let built = build_fresh_index(drive, path.clone())?;
+        backend_label = built.backend_label;
+        usn_info = built.usn_info;
+        built.index
     };
 
     if loaded_from_snap {
@@ -122,29 +131,36 @@ fn cmd_run(
     Ok(())
 }
 
+struct FreshIndexBuild {
+    index: FileIndex,
+    backend_label: String,
+    usn_info: Option<(u64, i64)>,
+}
+
 fn build_fresh_index(
     drive: Option<char>,
     path: Option<PathBuf>,
-    backend_label: &mut String,
-    usn_info: &mut Option<(u64, i64)>,
-) -> Result<FileIndex, Box<dyn std::error::Error>> {
+) -> Result<FreshIndexBuild, Box<dyn std::error::Error>> {
     let mut builder = IndexBuilder::new();
+    let backend_label: String;
+    #[allow(unused_mut)]
+    let mut usn_info: Option<(u64, i64)> = None;
     match (drive, path) {
         #[cfg(target_os = "windows")]
         (Some(letter), opt_path) => {
             let mft = ff_platform::windows::ntfs_mft::NtfsMftScanner::new(letter);
             match mft.scan(&mut builder) {
                 Ok(stats) => {
-                    *backend_label = "NTFS MFT + USN Journal".into();
+                    backend_label = "NTFS MFT + USN Journal".into();
                     if let (Some(jid), Some(nusn)) = (stats.usn_journal_id, stats.next_usn) {
-                        *usn_info = Some((jid, nusn));
+                        usn_info = Some((jid, nusn));
                     }
                 }
                 Err(FfError::AccessDenied { target }) => {
                     if let Some(p) = opt_path {
                         eprintln!("Sin privilegios MFT para '{target}', usando scanner nativo...");
                         let stats = scan_directory_native(&p, &mut builder)?;
-                        *backend_label = stats.backend.into();
+                        backend_label = stats.backend.into();
                     } else {
                         return Err(Box::new(FfError::AccessDenied { target }));
                     }
@@ -154,22 +170,25 @@ fn build_fresh_index(
         }
         #[cfg(not(target_os = "windows"))]
         (Some(_), opt_path) => {
-            let _ = &usn_info;
             let target = opt_path.unwrap_or_else(|| PathBuf::from("/"));
             let stats = scan_directory_native(&target, &mut builder)?;
-            *backend_label = stats.backend.into();
+            backend_label = stats.backend.into();
         }
         (None, Some(p)) => {
             let stats = scan_directory_native(&p, &mut builder)?;
-            *backend_label = stats.backend.into();
+            backend_label = stats.backend.into();
         }
         (None, None) => {
             let cwd = std::env::current_dir()?;
             let stats = scan_directory_native(&cwd, &mut builder)?;
-            *backend_label = stats.backend.into();
+            backend_label = stats.backend.into();
         }
     }
-    Ok(builder.finish())
+    Ok(FreshIndexBuild {
+        index: builder.finish(),
+        backend_label,
+        usn_info,
+    })
 }
 
 fn build_watcher(

@@ -108,6 +108,7 @@ impl VolumeScanner for MacosBulkScanner {
         if let Ok(c_root) = CString::new(self.root.as_os_str().as_bytes()) {
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
             if unsafe { libc::lstat(c_root.as_ptr(), &mut st) } == 0 {
+                #[allow(clippy::unnecessary_cast)]
                 guard.visit(st.st_dev as u64, st.st_ino as u64);
             }
         }

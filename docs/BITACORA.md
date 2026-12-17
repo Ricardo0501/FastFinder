@@ -108,3 +108,17 @@
   - `cargo test --workspace`: 30/30 tests en verde (`ff-index`: +1, `ff-preview`: +1).
   - `ff-cli analyze --path crates`: `0.06 ms`; `ff-cli duplicates --path crates`: `0 ms`.
 - **Siguiente:** Monitorear workflow `Release Installers` para `v0.2.0` en GitHub Actions y validar instaladores descargables.
+
+
+### [009] 2026-12-16 — Corrección de Clippy Estricto en CI Linux y macOS
+- **Fase:** Mantenimiento CI/CD 3-OS (en rama `develop`)
+- **Cambios:**
+  - `apps/ff-desktop/src-tauri/src/state.rs`: devuelta la pareja `(effective_root, scan_ok)` desde el `match` de `run_scan_and_watch` para eliminar `unused_mut` en Linux y macOS.
+  - `apps/ff-desktop/src-tauri/Cargo.toml`: movida dependencia `window-vibrancy` bajo `target.'cfg(any(target_os = "windows", target_os = "macos"))'`.
+  - `crates/ff-service/src/main.rs`: refactorizado `build_fresh_index` para devolver `FreshIndexBuild` y evitar `needless_pass_by_ref_mut` en `usn_info` fuera de Windows.
+  - `crates/ff-platform/src/{linux,macos}/scanner.rs`: añadido `#[allow(clippy::unnecessary_cast)]` en los casts de `libc::stat` (`st_dev`, `st_ino`, `st_mtime`) cuya anchura varía por arquitectura.
+- **Verificación:**
+  - `cargo fmt --all -- --check`: OK.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias.
+  - `cargo test --workspace`: **30/30 tests en verde**.
+- **Siguiente:** Push a `develop`, validar CI 3-OS en GitHub Actions y comprobar estado de `Release Installers` (`v0.2.0`).

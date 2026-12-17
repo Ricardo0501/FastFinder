@@ -83,6 +83,7 @@ impl VolumeScanner for LinuxFastScanner {
         if let Ok(c_root) = CString::new(self.root.as_os_str().as_bytes()) {
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
             if unsafe { libc::lstat(c_root.as_ptr(), &mut st) } == 0 {
+                #[allow(clippy::unnecessary_cast)]
                 guard.visit(st.st_dev as u64, st.st_ino as u64);
             }
         }
@@ -140,7 +141,7 @@ impl VolumeScanner for LinuxFastScanner {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::unnecessary_cast)]
 fn walk_linux_dir<'scope>(
     scope: &rayon::Scope<'scope>,
     dir: &Path,

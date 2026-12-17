@@ -235,19 +235,17 @@ fn run_scan_and_watch(
     opt_drive: Option<char>,
 ) {
     let mut builder = IndexBuilder::new();
-    #[allow(unused_mut)]
     let mut backend_label = "ParallelWalker + LiveWatcher".to_string();
     #[allow(unused_mut)]
     let mut note: Option<String> = None;
     #[allow(unused_mut)]
     let mut usn_cursor: Option<(char, u64, i64)> = None;
-    let mut effective_root: PathBuf;
 
-    let scan_ok: Result<(), FfError> = match (opt_drive, opt_path) {
+    let (effective_root, scan_ok): (PathBuf, Result<(), FfError>) = match (opt_drive, opt_path) {
         #[cfg(target_os = "windows")]
         (Some(letter), fallback_path) => {
             let upper = letter.to_ascii_uppercase();
-            effective_root = PathBuf::from(format!("{upper}:\\"));
+            let drive_root = PathBuf::from(format!("{upper}:\\"));
             let mft = ff_platform::windows::ntfs_mft::NtfsMftScanner::new(upper);
             match mft.scan(&mut builder) {
                 Ok(stats) => {
@@ -255,12 +253,11 @@ fn run_scan_and_watch(
                     if let (Some(jid), Some(nusn)) = (stats.usn_journal_id, stats.next_usn) {
                         usn_cursor = Some((upper, jid, nusn));
                     }
-                    Ok(())
+                    (drive_root, Ok(()))
                 }
                 Err(FfError::AccessDenied { .. }) => {
                     let target =
                         fallback_path.unwrap_or_else(|| PathBuf::from(format!("{upper}:\\")));
-                    effective_root = target.clone();
                     note = Some(
                         "Sin privilegios MFT ($MFT requiere Admin/ff-service). Usando ParallelWalker."
                             .into(),
@@ -269,37 +266,34 @@ fn run_scan_and_watch(
                     if let Ok(ref s) = stats {
                         backend_label = format!("{} + LiveWatcher", s.backend);
                     }
-                    stats.map(|_| ())
+                    (target, stats.map(|_| ()))
                 }
-                Err(e) => Err(e),
+                Err(e) => (drive_root, Err(e)),
             }
         }
         #[cfg(not(target_os = "windows"))]
         (Some(_), fallback_path) => {
             let target = fallback_path.unwrap_or_else(default_scan_root);
-            effective_root = target.clone();
             let stats = scan_directory_native(&target, &mut builder);
             if let Ok(ref s) = stats {
                 backend_label = format!("{} + LiveWatcher", s.backend);
             }
-            stats.map(|_| ())
+            (target, stats.map(|_| ()))
         }
         (None, Some(p)) => {
-            effective_root = p.clone();
             let stats = scan_directory_native(&p, &mut builder);
             if let Ok(ref s) = stats {
                 backend_label = format!("{} + LiveWatcher", s.backend);
             }
-            stats.map(|_| ())
+            (p, stats.map(|_| ()))
         }
         (None, None) => {
             let target = default_scan_root();
-            effective_root = target.clone();
             let stats = scan_directory_native(&target, &mut builder);
             if let Ok(ref s) = stats {
                 backend_label = format!("{} + LiveWatcher", s.backend);
             }
-            stats.map(|_| ())
+            (target, stats.map(|_| ()))
         }
     };
 
