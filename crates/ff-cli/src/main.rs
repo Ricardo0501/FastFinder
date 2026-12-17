@@ -2,23 +2,18 @@
 
 use clap::{Parser, Subcommand};
 #[cfg(target_os = "windows")]
-use ff_core::{FfError, FsEvent};
+use ff_core::FfError;
+use ff_core::FsEvent;
 use ff_index::{FileIndex, IndexBuilder, LiveIndex};
 use ff_platform::mock::MockVolumeScanner;
-use ff_platform::walker::ParallelWalkerScanner;
-#[cfg(target_os = "windows")]
-use ff_platform::VolumeWatcher;
-use ff_platform::{list_volumes, VolumeScanner};
+use ff_platform::{create_directory_watcher, list_volumes, scan_directory_native, VolumeScanner};
 use ff_query::parse_query;
 use ff_search::{SearchEngine, SearchOptions, SortMode};
 use ff_service::{ServiceClient, DEFAULT_ENDPOINT};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
-#[cfg(target_os = "windows")]
 use std::sync::mpsc;
-#[cfg(target_os = "windows")]
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Parser)]
 #[command(
@@ -165,8 +160,8 @@ fn cmd_scan(
                             return Err(Box::new(FfError::AccessDenied { target }));
                         }
                         if let Some(p) = opt_path {
-                            println!("Usando fallback ParallelWalker en '{}'...", p.display());
-                            ParallelWalkerScanner::new(p).scan(&mut builder)?
+                            println!("Usando fallback nativo en '{}'...", p.display());
+                            scan_directory_native(&p, &mut builder)?
                         } else {
                             return Err(Box::new(FfError::AccessDenied { target }));
                         }
@@ -178,13 +173,13 @@ fn cmd_scan(
             {
                 let _ = (letter, no_fallback);
                 let target = opt_path.unwrap_or_else(|| PathBuf::from("/"));
-                ParallelWalkerScanner::new(target).scan(&mut builder)?
+                scan_directory_native(&target, &mut builder)?
             }
         }
-        (None, Some(p)) => ParallelWalkerScanner::new(p).scan(&mut builder)?,
+        (None, Some(p)) => scan_directory_native(&p, &mut builder)?,
         (None, None) => {
             let cwd = std::env::current_dir()?;
-            ParallelWalkerScanner::new(cwd).scan(&mut builder)?
+            scan_directory_native(&cwd, &mut builder)?
         }
     };
 
@@ -318,47 +313,42 @@ fn cmd_snapshot_bench(count: usize, skip_verify: bool) -> Result<(), Box<dyn std
 
 fn cmd_watch(path: PathBuf, seconds: u64) -> Result<(), Box<dyn std::error::Error>> {
     let mut builder = IndexBuilder::new();
-    let stats = ParallelWalkerScanner::new(&path).scan(&mut builder)?;
+    let stats = scan_directory_native(&path, &mut builder)?;
     let live = LiveIndex::new(builder.finish());
     println!(
-        "Índice inicial: {} entradas en {} ms. Escuchando '{}' por {}s...",
+        "Índice inicial ({}) : {} entradas en {} ms. Escuchando '{}' por {}s...",
+        stats.backend,
         stats.entries_scanned,
         stats.elapsed_ms,
         path.display(),
         seconds
     );
 
-    #[cfg(target_os = "windows")]
-    {
-        let watcher = ff_platform::windows::dir_watcher::WindowsDirWatcher::new(&path, 0);
-        let (tx, rx) = mpsc::channel::<Vec<FsEvent>>();
-        let mut handle = watcher.start(tx)?;
-        let deadline = Instant::now() + Duration::from_secs(seconds);
+    let Some(watcher) = create_directory_watcher(&path, 0) else {
+        return Err("No hay watcher nativo disponible para este sistema operativo".into());
+    };
+    let (tx, rx) = mpsc::channel::<Vec<FsEvent>>();
+    let mut handle = watcher.start(tx)?;
+    let deadline = Instant::now() + Duration::from_secs(seconds);
 
-        while Instant::now() < deadline {
-            match rx.recv_timeout(Duration::from_millis(150)) {
-                Ok(batch) => {
-                    let applied = live.apply_events(&batch);
-                    println!(
-                        "  +{applied} eventos aplicados (total deltas={})",
-                        live.snapshot().delta_count
-                    );
-                    for ev in batch {
-                        println!("    {ev:?}");
-                    }
+    while Instant::now() < deadline {
+        match rx.recv_timeout(Duration::from_millis(150)) {
+            Ok(batch) => {
+                let applied = live.apply_events(&batch);
+                println!(
+                    "  +{applied} eventos aplicados (total deltas={})",
+                    live.snapshot().delta_count
+                );
+                for ev in batch {
+                    println!("    {ev:?}");
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(_) => break,
             }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => break,
         }
-        handle.stop();
-        Ok(())
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (live, seconds);
-        Err("watch CLI currently requires WindowsDirWatcher; native macOS/Linux watchers arrive in Phase 5".into())
-    }
+    handle.stop();
+    Ok(())
 }
 
 fn cmd_service_status(endpoint: &str) -> Result<(), Box<dyn std::error::Error>> {

@@ -4,8 +4,9 @@ use clap::{Parser, Subcommand};
 #[cfg(target_os = "windows")]
 use ff_core::FfError;
 use ff_index::{FileIndex, IndexBuilder, LiveIndex};
-use ff_platform::walker::ParallelWalkerScanner;
-use ff_platform::{VolumeScanner, VolumeWatcher};
+#[cfg(target_os = "windows")]
+use ff_platform::VolumeScanner;
+use ff_platform::{create_directory_watcher, scan_directory_native, VolumeWatcher};
 use ff_service::{ServiceHost, DEFAULT_ENDPOINT};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -141,8 +142,9 @@ fn build_fresh_index(
                 }
                 Err(FfError::AccessDenied { target }) => {
                     if let Some(p) = opt_path {
-                        eprintln!("Sin privilegios MFT para '{target}', usando ParallelWalker...");
-                        ParallelWalkerScanner::new(p).scan(&mut builder)?;
+                        eprintln!("Sin privilegios MFT para '{target}', usando scanner nativo...");
+                        let stats = scan_directory_native(&p, &mut builder)?;
+                        *backend_label = stats.backend.into();
                     } else {
                         return Err(Box::new(FfError::AccessDenied { target }));
                     }
@@ -152,16 +154,19 @@ fn build_fresh_index(
         }
         #[cfg(not(target_os = "windows"))]
         (Some(_), opt_path) => {
-            let _ = (&backend_label, &usn_info);
+            let _ = &usn_info;
             let target = opt_path.unwrap_or_else(|| PathBuf::from("/"));
-            ParallelWalkerScanner::new(target).scan(&mut builder)?;
+            let stats = scan_directory_native(&target, &mut builder)?;
+            *backend_label = stats.backend.into();
         }
         (None, Some(p)) => {
-            ParallelWalkerScanner::new(p).scan(&mut builder)?;
+            let stats = scan_directory_native(&p, &mut builder)?;
+            *backend_label = stats.backend.into();
         }
         (None, None) => {
             let cwd = std::env::current_dir()?;
-            ParallelWalkerScanner::new(cwd).scan(&mut builder)?;
+            let stats = scan_directory_native(&cwd, &mut builder)?;
+            *backend_label = stats.backend.into();
         }
     }
     Ok(builder.finish())
@@ -173,29 +178,19 @@ fn build_watcher(
     usn_info: Option<(u64, i64)>,
 ) -> Option<Box<dyn VolumeWatcher>> {
     #[cfg(target_os = "windows")]
-    {
-        if let (Some(letter), Some((jid, next_usn))) = (drive, usn_info) {
-            return Some(Box::new(
-                ff_platform::windows::usn_watcher::NtfsUsnWatcher::new(letter, 0, jid, next_usn),
-            ));
-        }
-        if let Some(p) = path {
-            return Some(Box::new(
-                ff_platform::windows::dir_watcher::WindowsDirWatcher::new(p, 0),
-            ));
-        }
-        if drive.is_none() {
-            if let Ok(cwd) = std::env::current_dir() {
-                return Some(Box::new(
-                    ff_platform::windows::dir_watcher::WindowsDirWatcher::new(cwd, 0),
-                ));
-            }
-        }
-        None
+    if let (Some(letter), Some((jid, next_usn))) = (drive, usn_info) {
+        return Some(Box::new(
+            ff_platform::windows::usn_watcher::NtfsUsnWatcher::new(letter, 0, jid, next_usn),
+        ));
     }
     #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (drive, path, usn_info);
-        None
+    let _ = (drive, usn_info);
+
+    if let Some(p) = path {
+        return create_directory_watcher(&p, 0);
     }
+    if let Ok(cwd) = std::env::current_dir() {
+        return create_directory_watcher(&cwd, 0);
+    }
+    None
 }

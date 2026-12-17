@@ -82,3 +82,15 @@
   - `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias en 9 crates.
   - `cargo test --workspace`: 24/24 tests en verde (`ff-preview`: 1, `ff-query`: +1, `ff-search`: +3).
 - **Siguiente:** Push de `develop` (si el usuario lo desea) y Fase 5 (motores nativos macOS `getattrlistbulk`/`FSEvents` y Linux `getdents64`/`fanotify`).
+
+### [007] 2026-12-16 — Fase 5: Motores Nativos Linux (getdents64/inotify) y macOS (getattrlistbulk/FSEvents)
+- **Fase:** Fase 5 (en rama `develop`)
+- **Cambios:**
+  - `ff-platform/src/unix_common.rs`: parsers puros y multiplataforma para `linux_dirent64`, `inotify_event`, `getattrlistbulk`, `/proc/mounts`, exclusiones Linux/APFS y `InodeGuard (st_dev, st_ino)`.
+  - `ff-platform/src/linux/`: `LinuxFastScanner` (`SYS_getdents64` + `fstatat` + `rayon::scope`), `LinuxInotifyWatcher` (`inotify_init1` + `poll` + cap `max_user_watches` + `is_fanotify_available`) y `list_volumes` (`/proc/mounts`).
+  - `ff-platform/src/macos/`: `MacosBulkScanner` (`getattrlistbulk` 64 KB + tolerancia TCC `EPERM` + dedup APFS), `MacosFsEventsWatcher` (`FSEvents` vía `notify`) y `list_volumes` (`/Volumes`).
+  - Añadidos `scan_directory_native` y `create_directory_watcher` en `ff-platform` y conectados a `ff-desktop`, `ff-service` y `ff-cli`.
+- **Verificación:**
+  - `npm run build`: OK (`3.26s`), `cargo fmt --all -- --check`: OK, `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias.
+  - `cargo test --workspace`: 28/28 tests en verde (`ff-platform`: +4 tests nuevos en `unix_common` + tests nativos Linux/macOS listos para CI).
+- **Siguiente:** Push de `develop` para validar CI 3-OS y continuar con Fase 6 (Analizador visual de espacio, Cazador de duplicados `BLAKE3` y release `v0.2.0`).
