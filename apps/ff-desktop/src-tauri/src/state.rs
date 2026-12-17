@@ -1,22 +1,19 @@
 //! Runtime index state, snapshot bootstrap, and background watcher lifecycle.
 
 use arc_swap::ArcSwap;
-use ff_core::FfError;
-#[cfg(target_os = "windows")]
-use ff_core::FsEvent;
+use ff_core::{FfError, FsEvent};
 use ff_index::{FileIndex, IndexBuilder, LiveIndex};
-use ff_platform::walker::ParallelWalkerScanner;
 #[cfg(target_os = "windows")]
-use ff_platform::VolumeWatcher;
-use ff_platform::{VolumeScanner, WatcherHandle};
+use ff_platform::VolumeScanner;
+use ff_platform::{create_directory_watcher, scan_directory_native, VolumeWatcher, WatcherHandle};
+use ff_search::FrecencyStore;
 use ff_service::{ServiceClient, DEFAULT_ENDPOINT};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-#[cfg(target_os = "windows")]
-use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 #[derive(Clone, Debug, Serialize)]
@@ -48,6 +45,8 @@ pub struct AppState {
     meta: Mutex<RuntimeMeta>,
     watcher_stop: Mutex<Option<Box<dyn WatcherHandle>>>,
     pub snapshot_path: PathBuf,
+    pub frecency: RwLock<FrecencyStore>,
+    pub frecency_path: PathBuf,
 }
 
 impl AppState {
@@ -55,6 +54,8 @@ impl AppState {
         let empty = IndexBuilder::new().finish();
         let default_root = default_scan_root();
         let snapshot_path = default_snapshot_path();
+        let frecency_path = snapshot_path.with_file_name("frecency.json");
+        let frecency = FrecencyStore::load_from_file(&frecency_path);
 
         Self {
             live: ArcSwap::from_pointee(LiveIndex::new(empty)),
@@ -68,7 +69,27 @@ impl AppState {
             }),
             watcher_stop: Mutex::new(None),
             snapshot_path,
+            frecency: RwLock::new(frecency),
+            frecency_path,
         }
+    }
+
+    pub fn record_file_open(&self, path: &str) {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let snapshot_clone = {
+            let mut guard = self.frecency.write();
+            guard.record_open(path, now_secs);
+            guard.clone()
+        };
+        let save_path = self.frecency_path.clone();
+        let _ = std::thread::Builder::new()
+            .name("ff-frecency-save".into())
+            .spawn(move || {
+                let _ = snapshot_clone.save_to_file(&save_path);
+            });
     }
 
     pub fn status_dto(&self) -> IndexStatusDto {
@@ -244,9 +265,11 @@ fn run_scan_and_watch(
                         "Sin privilegios MFT ($MFT requiere Admin/ff-service). Usando ParallelWalker."
                             .into(),
                     );
-                    ParallelWalkerScanner::new(target)
-                        .scan(&mut builder)
-                        .map(|_| ())
+                    let stats = scan_directory_native(&target, &mut builder);
+                    if let Ok(ref s) = stats {
+                        backend_label = format!("{} + LiveWatcher", s.backend);
+                    }
+                    stats.map(|_| ())
                 }
                 Err(e) => Err(e),
             }
@@ -255,20 +278,28 @@ fn run_scan_and_watch(
         (Some(_), fallback_path) => {
             let target = fallback_path.unwrap_or_else(default_scan_root);
             effective_root = target.clone();
-            ParallelWalkerScanner::new(target)
-                .scan(&mut builder)
-                .map(|_| ())
+            let stats = scan_directory_native(&target, &mut builder);
+            if let Ok(ref s) = stats {
+                backend_label = format!("{} + LiveWatcher", s.backend);
+            }
+            stats.map(|_| ())
         }
         (None, Some(p)) => {
             effective_root = p.clone();
-            ParallelWalkerScanner::new(p).scan(&mut builder).map(|_| ())
+            let stats = scan_directory_native(&p, &mut builder);
+            if let Ok(ref s) = stats {
+                backend_label = format!("{} + LiveWatcher", s.backend);
+            }
+            stats.map(|_| ())
         }
         (None, None) => {
             let target = default_scan_root();
             effective_root = target.clone();
-            ParallelWalkerScanner::new(target)
-                .scan(&mut builder)
-                .map(|_| ())
+            let stats = scan_directory_native(&target, &mut builder);
+            if let Ok(ref s) = stats {
+                backend_label = format!("{} + LiveWatcher", s.backend);
+            }
+            stats.map(|_| ())
         }
     };
 
@@ -308,17 +339,11 @@ fn run_scan_and_watch(
 }
 
 fn start_folder_watcher(app: &AppHandle, state: &Arc<AppState>, root: &Path, live: Arc<LiveIndex>) {
-    #[cfg(target_os = "windows")]
-    {
-        if !root.exists() {
-            return;
-        }
-        let watcher = ff_platform::windows::dir_watcher::WindowsDirWatcher::new(root, 0);
-        attach_watcher(app, state, &watcher, live);
+    if !root.exists() {
+        return;
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (app, state, root, live);
+    if let Some(watcher) = create_directory_watcher(root, 0) {
+        attach_watcher(app, state, watcher.as_ref(), live);
     }
 }
 
@@ -342,7 +367,6 @@ fn start_usn_watcher(
     }
 }
 
-#[cfg(target_os = "windows")]
 fn attach_watcher(
     app: &AppHandle,
     state: &Arc<AppState>,

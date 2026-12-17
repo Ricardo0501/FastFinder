@@ -192,6 +192,14 @@ fn parse_key_value(key: &str, val: &str, warnings: &mut Vec<String>) -> Option<T
                 Some(Term::PathContains(val.to_string()))
             }
         }
+        "content" | "contenido" => {
+            if val.is_empty() {
+                warnings.push("empty content filter".to_string());
+                None
+            } else {
+                Some(Term::Content(val.to_string()))
+            }
+        }
         _ => {
             // Preserve unknown `foo:bar` (e.g., Windows drive `C:\foo` or literal text)
             Some(Term::NameSubstring(format!("{key}:{val}")))
@@ -353,5 +361,13 @@ mod tests {
             q.clauses[0][0].term,
             Term::NameSubstring("C:\\Windows".into())
         );
+    }
+
+    #[test]
+    fn parses_quoted_content_filter() {
+        let q = parse_query(r#"ext:rs content:"fn main" !target"#);
+        assert!(q.warnings.is_empty());
+        assert_eq!(q.clauses.len(), 3);
+        assert_eq!(q.clauses[1][0].term, Term::Content("fn main".into()));
     }
 }

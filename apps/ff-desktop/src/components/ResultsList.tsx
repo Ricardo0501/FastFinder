@@ -54,7 +54,9 @@ export function ResultsList({
   const parentRef = useRef<HTMLDivElement | null>(null);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
 
-  const rowHeight = compact ? 46 : 42;
+  const hasContentQuery =
+    query.toLowerCase().includes("content:") || query.toLowerCase().includes("contenido:");
+  const rowHeight = hasContentQuery ? 60 : compact ? 46 : 42;
 
   const virtualizer = useVirtualizer({
     count: totalHits,
@@ -174,6 +176,11 @@ export function ResultsList({
                       <div className="text-[11px] text-zinc-500 truncate">
                         {splitParentDir(hit.path)}
                       </div>
+                      {hit.snippet && (
+                        <div className="text-[11px] font-mono text-cyan-300/90 truncate mt-0.5">
+                          {hit.snippet}
+                        </div>
+                      )}
                     </div>
                   </div>
 

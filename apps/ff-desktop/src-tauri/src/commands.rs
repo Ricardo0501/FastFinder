@@ -2,6 +2,8 @@
 
 use crate::state::{trigger_rescan, AppState, IndexStatusDto};
 use ff_core::VolumeInfo;
+use ff_index::{analyze_storage as compute_storage_report, StorageReport};
+use ff_preview::{find_duplicates as compute_duplicates_report, DuplicateReport, PreviewPayload};
 use ff_query::parse_query;
 use ff_search::{SearchEngine, SearchOptions, SearchResponse, SortMode};
 use ff_service::ServiceClient;
@@ -43,12 +45,14 @@ pub async fn search_files(
         let snap = live.snapshot();
         let parsed = parse_query(&query);
         let current_gen = state_arc.cancel_gen.load(Ordering::Relaxed);
-        Ok(SearchEngine::search_live(
+        let frecency_guard = state_arc.frecency.read();
+        Ok(SearchEngine::search_live_with_frecency(
             &snap,
             &parsed,
             &opts,
             &state_arc.cancel_gen,
             current_gen.max(generation),
+            Some(&frecency_guard),
         ))
     })
     .await
@@ -82,12 +86,14 @@ pub fn list_system_volumes() -> Result<Vec<VolumeInfo>, String> {
 }
 
 #[tauri::command]
-pub fn open_item(path: String) -> Result<(), String> {
+pub fn open_item(state: State<'_, Arc<AppState>>, path: String) -> Result<(), String> {
+    state.record_file_open(&path);
     open::that(&path).map_err(|e| format!("No se pudo abrir '{path}': {e}"))
 }
 
 #[tauri::command]
-pub fn reveal_item(path: String) -> Result<(), String> {
+pub fn reveal_item(state: State<'_, Arc<AppState>>, path: String) -> Result<(), String> {
+    state.record_file_open(&path);
     #[cfg(target_os = "windows")]
     {
         Command::new("explorer.exe")
@@ -109,6 +115,50 @@ pub fn reveal_item(path: String) -> Result<(), String> {
         let dir = resolve_target_dir(Path::new(&path));
         open::that(&dir).map_err(|e| format!("No se pudo abrir carpeta: {e}"))
     }
+}
+
+#[tauri::command]
+pub async fn preview_file(path: String) -> Result<PreviewPayload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ff_preview::generate_preview(Path::new(&path)).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("preview task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn analyze_storage(state: State<'_, Arc<AppState>>) -> Result<StorageReport, String> {
+    let state_arc = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let live = state_arc.live.load_full();
+        let snap = live.snapshot();
+        compute_storage_report(&snap.base, 25, 25)
+    })
+    .await
+    .map_err(|e| format!("storage analysis failed: {e}"))
+}
+
+#[tauri::command]
+pub async fn find_duplicates(
+    state: State<'_, Arc<AppState>>,
+    min_size_bytes: u64,
+    max_groups: usize,
+) -> Result<DuplicateReport, String> {
+    let state_arc = Arc::clone(&state);
+    let my_gen = state_arc.cancel_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        let live = state_arc.live.load_full();
+        let snap = live.snapshot();
+        compute_duplicates_report(
+            &snap.base,
+            min_size_bytes,
+            max_groups,
+            &state_arc.cancel_gen,
+            my_gen,
+        )
+    })
+    .await
+    .map_err(|e| format!("duplicate scan failed: {e}"))
 }
 
 #[tauri::command]

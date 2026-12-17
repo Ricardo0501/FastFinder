@@ -3,16 +3,21 @@ import {
   Cpu,
   FolderSearch,
   HardDrive,
+  Layers,
+  PieChart,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import type { IndexStatus, VolumeInfo } from "../types";
+import type { ActiveView, IndexStatus, VolumeInfo } from "../types";
 import { formatBytes } from "../utils/format";
 
 interface SidebarProps {
+  activeView: ActiveView;
   status: IndexStatus | null;
   volumes: VolumeInfo[];
+  onChangeView: (view: ActiveView) => void;
   onApplyFilterQuery: (q: string) => void;
   onRescan: (path?: string, drive?: string) => void;
 }
@@ -27,8 +32,10 @@ const SMART_PRESETS = [
 ];
 
 export function Sidebar({
+  activeView,
   status,
   volumes,
+  onChangeView,
   onApplyFilterQuery,
   onRescan,
 }: SidebarProps) {
@@ -43,7 +50,49 @@ export function Sidebar({
 
   return (
     <aside className="w-60 border-r border-white/[0.07] bg-white/[0.015] p-3 flex flex-col justify-between gap-4 overflow-y-auto shrink-0">
-      <div className="space-y-5">
+      <div className="space-y-4">
+        {/* Main Mode Tabs */}
+        <div className="space-y-1">
+          <button
+            type="button"
+            onClick={() => onChangeView("search")}
+            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              activeView === "search"
+                ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
+                : "text-zinc-300 hover:text-white hover:bg-white/[0.06] border border-transparent"
+            }`}
+          >
+            <Search className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Buscador Instantáneo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeView("storage")}
+            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              activeView === "storage"
+                ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
+                : "text-zinc-300 hover:text-white hover:bg-white/[0.06] border border-transparent"
+            }`}
+          >
+            <PieChart className="w-3.5 h-3.5 text-purple-400" />
+            <span>Espacio en Disco</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeView("duplicates")}
+            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              activeView === "duplicates"
+                ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
+                : "text-zinc-300 hover:text-white hover:bg-white/[0.06] border border-transparent"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 text-amber-400" />
+            <span>Duplicados BLAKE3</span>
+          </button>
+        </div>
+
         {/* Smart Views */}
         <div>
           <div className="flex items-center gap-1.5 px-2 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -55,7 +104,10 @@ export function Sidebar({
               <button
                 key={preset.label}
                 type="button"
-                onClick={() => onApplyFilterQuery(preset.query)}
+                onClick={() => {
+                  onChangeView("search");
+                  onApplyFilterQuery(preset.query);
+                }}
                 className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer truncate"
               >
                 {preset.label}

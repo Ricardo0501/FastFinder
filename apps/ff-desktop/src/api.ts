@@ -1,6 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { IndexStatus, SearchResponse, SortMode, UiMode, VolumeInfo } from "./types";
+import type {
+  DuplicateReport,
+  IndexStatus,
+  PreviewPayload,
+  SearchResponse,
+  SortMode,
+  StorageReport,
+  UiMode,
+  VolumeInfo,
+} from "./types";
 
 const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -63,6 +72,72 @@ export async function listSystemVolumes(): Promise<VolumeInfo[]> {
 export async function openItem(path: string): Promise<void> {
   if (!isTauri()) return;
   return invoke("open_item", { path });
+}
+
+export async function previewFile(path: string): Promise<PreviewPayload> {
+  if (!isTauri()) {
+    return {
+      kind: "text",
+      language: "markdown",
+      content: "# FastFinder Quick Preview\nVista previa simulada en navegador.",
+      total_lines: 2,
+      truncated: false,
+      byte_size: 64,
+    };
+  }
+  return invoke<PreviewPayload>("preview_file", { path });
+}
+
+export async function analyzeStorage(): Promise<StorageReport> {
+  if (!isTauri()) {
+    return {
+      total_bytes: 4_850_000_000,
+      total_files: 42_100,
+      total_dirs: 3_420,
+      elapsed_us: 1_850,
+      categories: [
+        { category: "Video", bytes: 2_100_000_000, file_count: 140, percent: 43.3 },
+        { category: "Código", bytes: 1_200_000_000, file_count: 25_000, percent: 24.7 },
+        { category: "Imágenes", bytes: 950_000_000, file_count: 8_200, percent: 19.6 },
+        { category: "Otros", bytes: 600_000_000, file_count: 8_760, percent: 12.4 },
+      ],
+      top_folders: [
+        { entry_id: 1, name: "Proyectos", path: "C:\\Proyectos", bytes: 1_900_000_000, file_count: 18_400, percent: 39.2 },
+      ],
+      top_files: [
+        { entry_id: 2, name: "demo_4k.mp4", path: "C:\\Videos\\demo_4k.mp4", bytes: 890_000_000 },
+      ],
+    };
+  }
+  return invoke<StorageReport>("analyze_storage");
+}
+
+export async function findDuplicates(
+  minSizeBytes: number,
+  maxGroups = 60
+): Promise<DuplicateReport> {
+  if (!isTauri()) {
+    return {
+      total_groups: 1,
+      total_duplicate_files: 1,
+      total_wasted_bytes: 12_500_000,
+      candidates_hashed: 4,
+      elapsed_ms: 18,
+      cancelled: false,
+      groups: [
+        {
+          hash_short: "a1b2c3d4e5f6",
+          size_bytes: 12_500_000,
+          wasted_bytes: 12_500_000,
+          files: ["C:\\Downloads\\installer.exe", "C:\\Backups\\installer.exe"],
+        },
+      ],
+    };
+  }
+  return invoke<DuplicateReport>("find_duplicates", {
+    minSizeBytes,
+    maxGroups,
+  });
 }
 
 export async function revealItem(path: string): Promise<void> {

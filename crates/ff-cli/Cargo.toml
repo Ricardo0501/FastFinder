@@ -9,6 +9,7 @@ clap.workspace = true
 ff-core.workspace = true
 ff-index.workspace = true
 ff-platform.workspace = true
+ff-preview.workspace = true
 ff-query.workspace = true
 ff-search.workspace = true
 ff-service.workspace = true

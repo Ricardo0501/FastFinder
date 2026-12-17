@@ -24,11 +24,19 @@ Descarga los instaladores nativos compilados automáticamente desde [**GitHub Re
 
 - **Hipervelocidad en Rust (Índice SoA):** Solo **~59.7 MB de RAM para 1,000,000 de archivos** (`62.6 bytes/entrada`). Las rutas completas se reconstruyen *lazy* únicamente para las filas visibles.
 - **Arranque en Frío Instantáneo (`mmap + BLAKE3`):** Mapeo directo a memoria sin deserializar objetos (`36.6 ms` con verificación criptográfica paralela `BLAKE3`; `0.42 ms` sin verificación).
-- **Búsqueda en Vivo No Bloqueante:** Motor paralelo multi-núcleo (`rayon` + SIMD `memchr` + fuzzy `nucleo-matcher`) con **cancelación atómica** (`AtomicU64`) al teclear.
-- **Tiempo Real y Sin UAC:** Escáner NTFS `$MFT` (`FSCTL_ENUM_USN_DATA`), watcher incremental `USN Journal`, fallback `ReadDirectoryChangesW` / `ParallelWalker` y servicio ligero `ff-service` por Named Pipe / Unix Socket.
-- **Modo Dual Visual:**
-  - **Quick Launcher (`Alt+Space`):** Ventana flotante minimalista con transparencia nativa (Mica/Acrylic/Vibrancy).
-  - **Power Explorer (`Tab`):** Vistas inteligentes, volúmenes, Filter Pills bidireccionales, lista virtualizada a 120 FPS e Inspector lateral (`Alt+P`).
+- **Motores Nativos por Sistema Operativo:**
+  - **Windows:** Lectura directa `$MFT` (`FSCTL_ENUM_USN_DATA`), watcher `USN Journal`, `ReadDirectoryChangesW` y servicio `ff-service` por Named Pipe (sin UAC).
+  - **macOS:** Escáner `getattrlistbulk` (lotes de 64 KB) + Apple `FSEvents` + deduplicación APFS `/System/Volumes/Data`.
+  - **Linux:** Escáner `SYS_getdents64` + `fstatat` + `inotify` (sonda `fanotify`) + `/proc/mounts` + deduplicación `(st_dev, st_ino)`.
+- **Búsqueda en Vivo, Frecency y Contenido (`content:"..."`):**
+  - Motor paralelo multi-núcleo (`rayon` + SIMD `memchr` + fuzzy `nucleo-matcher`) con **cancelación atómica** (`AtomicU64`).
+  - **Ranking Frecency:** Aprende lo que más abres con decaimiento exponencial de 7 días.
+  - **Búsqueda de contenido acotada:** `ext:rs content:"fn main"` muestra el *snippet* exacto con número de línea.
+- **Modo Dual + Quick Preview + Superpoderes:**
+  - **Quick Launcher (`Alt+Space`)** con Mica/Acrylic/Vibrancy + **Power Explorer (`Tab`)** con Filter Pills y lista virtualizada a 120 FPS.
+  - **Quick Preview (`Alt+P`):** Código/texto, imágenes (`PNG`/`JPEG`/`GIF` con dimensiones), archivos `.zip` sin descomprimir, carpetas, PDFs y hex dump binario.
+  - **Analizador de Espacio en Disco:** Calcula carpetas más pesadas y categorías en milisegundos directo sobre el índice SoA en RAM.
+  - **Cazador de Duplicados `BLAKE3`:** 3 etapas (tamaño exacto → hash parcial 4 KB → hash `BLAKE3` completo en paralelo).
 
 ### Benchmarks Reales Verificados (1,000,001 entradas, `--release` LTO)
 
@@ -52,11 +60,12 @@ Descarga los instaladores nativos compilados automáticamente desde [**GitHub Re
 | `size:>50mb` / `size:1mb..10mb` | Filtrar por tamaño |
 | `dm:today` / `dm:last7d` | Modificados hoy o en los últimos 7 días |
 | `type:code` / `type:image` / `folder:` | Categorías semánticas o solo carpetas |
+| `content:"fn main"` | Buscar texto dentro de archivos acotados (con snippet) |
 | `~fnd` | Búsqueda difusa (*fuzzy*) |
 | `!path:node_modules` | Excluir rutas |
 | `logo \| icon` | Operador lógico OR |
 
-**Atajos:** `Alt+Space` (invocar/ocultar) · `Tab` (Launcher ↔ Explorer) · `Enter` (abrir) · `Ctrl+Enter` (mostrar en carpeta) · `Ctrl+C` (copiar ruta) · `Alt+P` (inspector) · `Esc` (limpiar/ocultar).
+**Atajos:** `Alt+Space` (invocar/ocultar) · `Tab` (Launcher ↔ Explorer) · `Enter` (abrir) · `Ctrl+Enter` (mostrar en carpeta) · `Ctrl+C` (copiar ruta) · `Alt+P` (inspector/preview) · `Esc` (limpiar/ocultar).
 
 ---
 
@@ -65,12 +74,13 @@ Descarga los instaladores nativos compilados automáticamente desde [**GitHub Re
 ```text
 crates/
 ├── ff-core       # Tipos base, EntryFlags, FsEvent, FileCategory, FfError
-├── ff-index      # Arena SoA (HotEntry 16B), snapshot .ffidx mmap+BLAKE3, LiveIndex ArcSwap
-├── ff-query      # Lexer/Parser del DSL
-├── ff-search     # Motor paralelo SIMD + fuzzy + cancelación atómica + ranking
-├── ff-platform   # Traits VolumeScanner/Watcher, NTFS $MFT + USN Journal, walkers, mocks
+├── ff-index      # Arena SoA (HotEntry 16B), mmap+BLAKE3, LiveIndex ArcSwap, Storage Analytics
+├── ff-query      # Lexer/Parser del DSL (ext, size, dm, type, path, content, ~fuzzy)
+├── ff-search     # Motor paralelo SIMD + fuzzy + Frecency + content:"..." + cancelación atómica
+├── ff-platform   # Traits VolumeScanner/Watcher, Windows MFT/USN, macOS getattrlistbulk/FSEvents, Linux getdents64/inotify
+├── ff-preview    # Quick Preview multi-formato y Cazador de Duplicados BLAKE3 en 3 etapas
 ├── ff-service    # Daemon IPC por Named Pipe / Unix Socket
-└── ff-cli        # CLI de diagnóstico y benchmarks reales
+└── ff-cli        # CLI de diagnóstico, benchmarks, análisis de espacio y duplicados
 apps/
 └── ff-desktop    # App de escritorio Tauri v2 + React 19 + Tailwind CSS v4 + TanStack Virtual
 ```
@@ -79,7 +89,7 @@ apps/
 
 ## Compilar desde Código Fuente
 
-Requisitos: **Rust** (`stable`), **Node.js** (`>= 20`), y dependencias nativas de Tauri v2 (en Linux: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`).
+Requisitos: **Rust** (`stable`), **Node.js** (`>= 20`), y dependencias nativas de Tauri v2 (en Linux: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev`).
 
 ```bash
 # Instalar dependencias frontend
@@ -93,10 +103,12 @@ npm run tauri dev
 npm run tauri build
 ```
 
-Para ejecutar tests y benchmarks CLI desde la raíz:
+Para ejecutar tests y utilidades CLI desde la raíz:
 ```bash
 cargo test --workspace
 cargo run --release -p ff-cli -- snapshot-bench --count 1000000
+cargo run --release -p ff-cli -- analyze --path .
+cargo run --release -p ff-cli -- duplicates --path . --min-kb 10
 ```
 
 ---

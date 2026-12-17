@@ -1,5 +1,5 @@
 //! Compiled query representation pre-resolving `ExtId`s, SIMD `memmem::Finder`s,
-//! fuzzy patterns, and timestamp cutoffs once per search.
+//! fuzzy patterns, content matchers, and timestamp cutoffs once per search.
 
 use ff_core::{ExtId, FileCategory};
 use ff_index::FileIndex;
@@ -10,8 +10,15 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 /// Compiled query ready for zero-allocation parallel evaluation.
 pub struct CompiledQuery {
     pub groups: Vec<Vec<CompiledClause>>,
+    pub content_terms: Vec<ContentPredicate>,
     pub query_mentions_noise: bool,
     pub needs_path: bool,
+}
+
+pub struct ContentPredicate {
+    pub negated: bool,
+    pub folded: Vec<u8>,
+    pub finder: Box<memmem::Finder<'static>>,
 }
 
 pub struct CompiledClause {
@@ -41,6 +48,7 @@ pub enum CompiledTerm {
     PathContains {
         needle_lower: String,
     },
+    AlwaysTrue,
 }
 
 const NOISE_TERMS: &[&str] = &["node_modules", ".git", "target", "__pycache__", "appdata"];
@@ -49,12 +57,30 @@ impl CompiledQuery {
     /// Compiles a parsed `Query` against `index`'s interned extensions and current timestamp.
     pub fn compile(query: &Query, index: &FileIndex, now_secs: i64) -> Self {
         let mut groups = Vec::with_capacity(query.clauses.len());
+        let mut content_terms = Vec::new();
         let mut query_mentions_noise = false;
         let mut needs_path = false;
 
         for or_group in &query.clauses {
             let mut compiled_group = Vec::with_capacity(or_group.len());
             for clause in or_group {
+                if let Term::Content(ref text) = clause.term {
+                    if !text.is_empty() {
+                        let folded: Vec<u8> = text
+                            .as_bytes()
+                            .iter()
+                            .map(|b| b.to_ascii_lowercase())
+                            .collect();
+                        let finder = Box::new(memmem::Finder::new(&folded).into_owned());
+                        content_terms.push(ContentPredicate {
+                            negated: clause.negated,
+                            folded,
+                            finder,
+                        });
+                    }
+                    continue;
+                }
+
                 if let Some(cc) = compile_clause(clause, index, now_secs) {
                     if let CompiledTerm::Substring { ref raw_lower, .. }
                     | CompiledTerm::PathContains {
@@ -78,12 +104,13 @@ impl CompiledQuery {
 
         Self {
             groups,
+            content_terms,
             query_mentions_noise,
             needs_path,
         }
     }
 
-    /// Returns `true` if there are no predicates (matches all non-root entries).
+    /// Returns `true` if there are no in-memory predicates (matches all non-root entries).
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
@@ -150,6 +177,7 @@ fn compile_clause(clause: &Clause, index: &FileIndex, now_secs: i64) -> Option<C
                 needle_lower: p.to_lowercase(),
             }
         }
+        Term::Content(_) => CompiledTerm::AlwaysTrue,
     };
 
     Some(CompiledClause {

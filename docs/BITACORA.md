@@ -68,3 +68,43 @@
 - **Verificación:**
   - `npm run build` (`4.04s`), `cargo fmt --all -- --check` (OK), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), `cargo test --workspace` (19/19 OK).
 - **Siguiente:** Push a GitHub (`main`, `develop`, `v0.1.0`) y continuar con Fase 4 (`ff-preview`, Frecency, `content:"..."`).
+
+### [006] 2026-12-16 — Fase 4: Quick Preview Enriquecido, Ranking Frecency y Búsqueda content:"..."
+- **Fase:** Fase 4 (en rama `develop`)
+- **Cambios:**
+  - Creado crate `crates/ff-preview` (pure Rust) con previews acotados para texto/código (`64 KB`), imágenes (`PNG`/`JPEG`/`GIF` con dimensiones + base64), archivos `.zip` sin descomprimir, carpetas, PDF y hex dump binario.
+  - Añadido `Term::Content` (`content:"..."` / `contenido:"..."`) en `ff-query`.
+  - Implementados `FrecencyStore` (`crates/ff-search/src/frecency.rs`, half-life 7 días + gating O(1) por basename) y búsqueda de contenido en 2 etapas (`rayon` + `memchr`) con extracción de `snippet` en `SearchHit`.
+  - Conectados `preview_file`, persistencia `frecency.json`, `InspectorPane` vivo y snippets en `ResultsList` en `apps/ff-desktop`.
+- **Verificación:**
+  - `npm run build` (`tsc --noEmit && vite build`): OK en `4.21s`.
+  - `cargo fmt --all -- --check`: OK.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias en 9 crates.
+  - `cargo test --workspace`: 24/24 tests en verde (`ff-preview`: 1, `ff-query`: +1, `ff-search`: +3).
+- **Siguiente:** Push de `develop` (si el usuario lo desea) y Fase 5 (motores nativos macOS `getattrlistbulk`/`FSEvents` y Linux `getdents64`/`fanotify`).
+
+### [007] 2026-12-16 — Fase 5: Motores Nativos Linux (getdents64/inotify) y macOS (getattrlistbulk/FSEvents)
+- **Fase:** Fase 5 (en rama `develop`)
+- **Cambios:**
+  - `ff-platform/src/unix_common.rs`: parsers puros y multiplataforma para `linux_dirent64`, `inotify_event`, `getattrlistbulk`, `/proc/mounts`, exclusiones Linux/APFS y `InodeGuard (st_dev, st_ino)`.
+  - `ff-platform/src/linux/`: `LinuxFastScanner` (`SYS_getdents64` + `fstatat` + `rayon::scope`), `LinuxInotifyWatcher` (`inotify_init1` + `poll` + cap `max_user_watches` + `is_fanotify_available`) y `list_volumes` (`/proc/mounts`).
+  - `ff-platform/src/macos/`: `MacosBulkScanner` (`getattrlistbulk` 64 KB + tolerancia TCC `EPERM` + dedup APFS), `MacosFsEventsWatcher` (`FSEvents` vía `notify`) y `list_volumes` (`/Volumes`).
+  - Añadidos `scan_directory_native` y `create_directory_watcher` en `ff-platform` y conectados a `ff-desktop`, `ff-service` y `ff-cli`.
+- **Verificación:**
+  - `npm run build`: OK (`3.26s`), `cargo fmt --all -- --check`: OK, `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias.
+  - `cargo test --workspace`: 28/28 tests en verde (`ff-platform`: +4 tests nuevos en `unix_common` + tests nativos Linux/macOS listos para CI).
+- **Siguiente:** Push de `develop` para validar CI 3-OS y continuar con Fase 6 (Analizador visual de espacio, Cazador de duplicados `BLAKE3` y release `v0.2.0`).
+
+### [008] 2026-12-16 — Fase 6: Analizador de Espacio, Duplicados BLAKE3 y Release v0.2.0
+- **Fase:** Fase 6 + Release `v0.2.0`
+- **Cambios:**
+  - `ff-index/src/analytics.rs`: `analyze_storage` O(N) directo en RAM sobre el árbol SoA (categorías, carpetas más pesadas y archivos más grandes).
+  - `ff-preview/src/duplicates.rs`: `find_duplicates` en 3 etapas (tamaño exacto en RAM → `BLAKE3` parcial 4 KB head+tail → `BLAKE3` completo en paralelo con cancelación `AtomicU64`).
+  - `apps/ff-desktop`: añadidos comandos `analyze_storage` y `find_duplicates`, vistas visuales `StorageView.tsx` y `DuplicatesView.tsx`, y selector en `Sidebar.tsx`.
+  - `ff-cli`: añadidos subcomandos `analyze` y `duplicates`.
+  - Actualizada versión a `0.2.0` en `Cargo.toml`, `package.json`, `tauri.conf.json` y actualizado `README.md`; merge `develop -> main`, tag `v0.2.0` y push a GitHub.
+- **Verificación:**
+  - `npm run build`: OK (`3.17s`), `cargo fmt --all -- --check`: OK, `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias.
+  - `cargo test --workspace`: 30/30 tests en verde (`ff-index`: +1, `ff-preview`: +1).
+  - `ff-cli analyze --path crates`: `0.06 ms`; `ff-cli duplicates --path crates`: `0 ms`.
+- **Siguiente:** Monitorear workflow `Release Installers` para `v0.2.0` en GitHub Actions y validar instaladores descargables.

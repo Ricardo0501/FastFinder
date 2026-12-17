@@ -2,23 +2,19 @@
 
 use clap::{Parser, Subcommand};
 #[cfg(target_os = "windows")]
-use ff_core::{FfError, FsEvent};
-use ff_index::{FileIndex, IndexBuilder, LiveIndex};
+use ff_core::FfError;
+use ff_core::FsEvent;
+use ff_index::{analyze_storage, FileIndex, IndexBuilder, LiveIndex};
 use ff_platform::mock::MockVolumeScanner;
-use ff_platform::walker::ParallelWalkerScanner;
-#[cfg(target_os = "windows")]
-use ff_platform::VolumeWatcher;
-use ff_platform::{list_volumes, VolumeScanner};
+use ff_platform::{create_directory_watcher, list_volumes, scan_directory_native, VolumeScanner};
+use ff_preview::find_duplicates;
 use ff_query::parse_query;
 use ff_search::{SearchEngine, SearchOptions, SortMode};
 use ff_service::{ServiceClient, DEFAULT_ENDPOINT};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
-#[cfg(target_os = "windows")]
 use std::sync::mpsc;
-#[cfg(target_os = "windows")]
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Parser)]
 #[command(
@@ -93,6 +89,24 @@ enum Commands {
         #[arg(long, default_value = DEFAULT_ENDPOINT)]
         endpoint: String,
     },
+
+    /// Analyzes disk space usage in RAM (categories, heaviest folders, largest files).
+    Analyze {
+        /// Directory path to scan and analyze.
+        #[arg(long)]
+        path: PathBuf,
+    },
+
+    /// Finds exact duplicate files using 3-stage size + BLAKE3 hashing.
+    Duplicates {
+        /// Directory path to scan for duplicates.
+        #[arg(long)]
+        path: PathBuf,
+
+        /// Minimum file size in KB to consider.
+        #[arg(long, default_value_t = 1)]
+        min_kb: u64,
+    },
 }
 
 fn main() {
@@ -117,6 +131,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Commands::SnapshotBench { count, skip_verify } => cmd_snapshot_bench(count, skip_verify),
         Commands::Watch { path, seconds } => cmd_watch(path, seconds),
         Commands::ServiceStatus { endpoint } => cmd_service_status(&endpoint),
+        Commands::Analyze { path } => cmd_analyze(path),
+        Commands::Duplicates { path, min_kb } => cmd_duplicates(path, min_kb),
     }
 }
 
@@ -165,8 +181,8 @@ fn cmd_scan(
                             return Err(Box::new(FfError::AccessDenied { target }));
                         }
                         if let Some(p) = opt_path {
-                            println!("Usando fallback ParallelWalker en '{}'...", p.display());
-                            ParallelWalkerScanner::new(p).scan(&mut builder)?
+                            println!("Usando fallback nativo en '{}'...", p.display());
+                            scan_directory_native(&p, &mut builder)?
                         } else {
                             return Err(Box::new(FfError::AccessDenied { target }));
                         }
@@ -178,13 +194,13 @@ fn cmd_scan(
             {
                 let _ = (letter, no_fallback);
                 let target = opt_path.unwrap_or_else(|| PathBuf::from("/"));
-                ParallelWalkerScanner::new(target).scan(&mut builder)?
+                scan_directory_native(&target, &mut builder)?
             }
         }
-        (None, Some(p)) => ParallelWalkerScanner::new(p).scan(&mut builder)?,
+        (None, Some(p)) => scan_directory_native(&p, &mut builder)?,
         (None, None) => {
             let cwd = std::env::current_dir()?;
-            ParallelWalkerScanner::new(cwd).scan(&mut builder)?
+            scan_directory_native(&cwd, &mut builder)?
         }
     };
 
@@ -318,47 +334,42 @@ fn cmd_snapshot_bench(count: usize, skip_verify: bool) -> Result<(), Box<dyn std
 
 fn cmd_watch(path: PathBuf, seconds: u64) -> Result<(), Box<dyn std::error::Error>> {
     let mut builder = IndexBuilder::new();
-    let stats = ParallelWalkerScanner::new(&path).scan(&mut builder)?;
+    let stats = scan_directory_native(&path, &mut builder)?;
     let live = LiveIndex::new(builder.finish());
     println!(
-        "Índice inicial: {} entradas en {} ms. Escuchando '{}' por {}s...",
+        "Índice inicial ({}) : {} entradas en {} ms. Escuchando '{}' por {}s...",
+        stats.backend,
         stats.entries_scanned,
         stats.elapsed_ms,
         path.display(),
         seconds
     );
 
-    #[cfg(target_os = "windows")]
-    {
-        let watcher = ff_platform::windows::dir_watcher::WindowsDirWatcher::new(&path, 0);
-        let (tx, rx) = mpsc::channel::<Vec<FsEvent>>();
-        let mut handle = watcher.start(tx)?;
-        let deadline = Instant::now() + Duration::from_secs(seconds);
+    let Some(watcher) = create_directory_watcher(&path, 0) else {
+        return Err("No hay watcher nativo disponible para este sistema operativo".into());
+    };
+    let (tx, rx) = mpsc::channel::<Vec<FsEvent>>();
+    let mut handle = watcher.start(tx)?;
+    let deadline = Instant::now() + Duration::from_secs(seconds);
 
-        while Instant::now() < deadline {
-            match rx.recv_timeout(Duration::from_millis(150)) {
-                Ok(batch) => {
-                    let applied = live.apply_events(&batch);
-                    println!(
-                        "  +{applied} eventos aplicados (total deltas={})",
-                        live.snapshot().delta_count
-                    );
-                    for ev in batch {
-                        println!("    {ev:?}");
-                    }
+    while Instant::now() < deadline {
+        match rx.recv_timeout(Duration::from_millis(150)) {
+            Ok(batch) => {
+                let applied = live.apply_events(&batch);
+                println!(
+                    "  +{applied} eventos aplicados (total deltas={})",
+                    live.snapshot().delta_count
+                );
+                for ev in batch {
+                    println!("    {ev:?}");
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(_) => break,
             }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => break,
         }
-        handle.stop();
-        Ok(())
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (live, seconds);
-        Err("watch CLI currently requires WindowsDirWatcher; native macOS/Linux watchers arrive in Phase 5".into())
-    }
+    handle.stop();
+    Ok(())
 }
 
 fn cmd_service_status(endpoint: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -378,6 +389,79 @@ fn cmd_service_status(endpoint: &str) -> Result<(), Box<dyn std::error::Error>> 
         "  Memoria       : {:.2} MB",
         status.memory_bytes as f64 / (1024.0 * 1024.0)
     );
+    Ok(())
+}
+
+fn cmd_analyze(path: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    let mut builder = IndexBuilder::new();
+    let stats = scan_directory_native(&path, &mut builder)?;
+    let index = builder.finish();
+    let report = analyze_storage(&index, 10, 10);
+
+    println!(
+        "=== Análisis de Espacio ({}) en {:.2} ms ===",
+        stats.backend,
+        report.elapsed_us as f64 / 1000.0
+    );
+    println!(
+        "  Total: {:.2} MB ({} archivos, {} carpetas)",
+        report.total_bytes as f64 / (1024.0 * 1024.0),
+        report.total_files,
+        report.total_dirs
+    );
+    println!("  Categorías:");
+    for c in &report.categories {
+        println!(
+            "    {:<12} {:>8.2} MB ({:>5.1}%) · {} archivos",
+            c.category,
+            c.bytes as f64 / (1024.0 * 1024.0),
+            c.percent,
+            c.file_count
+        );
+    }
+    println!("  Top carpetas pesadas:");
+    for f in report.top_folders.iter().take(8) {
+        println!(
+            "    {:>8.2} MB ({:>5.1}%) | {}",
+            f.bytes as f64 / (1024.0 * 1024.0),
+            f.percent,
+            f.path
+        );
+    }
+    Ok(())
+}
+
+fn cmd_duplicates(path: PathBuf, min_kb: u64) -> Result<(), Box<dyn std::error::Error>> {
+    let mut builder = IndexBuilder::new();
+    scan_directory_native(&path, &mut builder)?;
+    let index = builder.finish();
+    let gen = AtomicU64::new(1);
+    let report = find_duplicates(&index, min_kb * 1024, 25, &gen, 1);
+
+    println!(
+        "=== Cazador de Duplicados BLAKE3 (>= {} KB) en {} ms ===",
+        min_kb, report.elapsed_ms
+    );
+    println!(
+        "  Grupos: {} | Copias extra: {} | Espacio recuperable: {:.2} MB (candidatos hasheados: {})",
+        report.total_groups,
+        report.total_duplicate_files,
+        report.total_wasted_bytes as f64 / (1024.0 * 1024.0),
+        report.candidates_hashed
+    );
+    for (i, g) in report.groups.iter().take(10).enumerate() {
+        println!(
+            "  #{:<2} [{}] {} B x {} copias (desperdicio {} B):",
+            i + 1,
+            g.hash_short,
+            g.size_bytes,
+            g.files.len(),
+            g.wasted_bytes
+        );
+        for f in &g.files {
+            println!("      - {f}");
+        }
+    }
     Ok(())
 }
 

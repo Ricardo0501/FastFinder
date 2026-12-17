@@ -11,4 +11,6 @@ ff-query.workspace = true
 memchr.workspace = true
 nucleo-matcher.workspace = true
 rayon.workspace = true
+rustc-hash.workspace = true
 serde.workspace = true
+serde_json.workspace = true

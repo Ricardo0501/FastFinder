@@ -13,19 +13,29 @@ import {
   setUiMode,
   toggleMaximizeMainWindow,
 } from "./api";
+import { DuplicatesView } from "./components/DuplicatesView";
 import { InspectorPane } from "./components/InspectorPane";
 import { ResultsList } from "./components/ResultsList";
 import { SearchBar } from "./components/SearchBar";
 import { Sidebar } from "./components/Sidebar";
 import { StatusFooter } from "./components/StatusFooter";
+import { StorageView } from "./components/StorageView";
 import { TitleBar } from "./components/TitleBar";
-import type { IndexStatus, SearchHit, SortMode, UiMode, VolumeInfo } from "./types";
+import type {
+  ActiveView,
+  IndexStatus,
+  SearchHit,
+  SortMode,
+  UiMode,
+  VolumeInfo,
+} from "./types";
 import { togglePillInQuery } from "./utils/filterPills";
 
 const INITIAL_PAGE_SIZE = 140;
 
 export default function App() {
   const [mode, setMode] = useState<UiMode>("launcher");
+  const [activeView, setActiveView] = useState<ActiveView>("search");
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortMode>("Relevance");
@@ -198,6 +208,9 @@ export default function App() {
   const handleToggleMode = useCallback(() => {
     setMode((prev) => {
       const next: UiMode = prev === "launcher" ? "explorer" : "launcher";
+      if (next === "launcher") {
+        setActiveView("search");
+      }
       void setUiMode(next);
       return next;
     });
@@ -312,9 +325,13 @@ export default function App() {
           totalHits={totalHits}
           elapsedUs={elapsedUs}
           isSearching={isSearching}
-          onQueryChange={setQuery}
+          onQueryChange={(next) => {
+            setQuery(next);
+            if (activeView !== "search") setActiveView("search");
+          }}
           onSortChange={setSort}
           onTogglePill={(token) => {
+            if (activeView !== "search") setActiveView("search");
             setQuery((prev) => togglePillInQuery(prev, token));
             inputRef.current?.focus();
           }}
@@ -323,9 +340,12 @@ export default function App() {
         <main className="flex-1 flex min-h-0 overflow-hidden">
           {mode === "explorer" && (
             <Sidebar
+              activeView={activeView}
               status={status}
               volumes={volumes}
+              onChangeView={setActiveView}
               onApplyFilterQuery={(q) => {
+                setActiveView("search");
                 setQuery(q);
                 inputRef.current?.focus();
               }}
@@ -333,29 +353,65 @@ export default function App() {
             />
           )}
 
-          <ResultsList
-            query={query}
-            totalHits={totalHits}
-            itemsByIndex={itemsByIndex}
-            selectedIndex={selectedIndex}
-            compact={mode === "launcher"}
-            onSelectIndex={setSelectedIndex}
-            onRequestRange={handleRequestRange}
-            onOpen={handleOpen}
-            onReveal={handleReveal}
-            onCopyPath={handleCopyPath}
-            onCopyName={handleCopyName}
-            onOpenTerminal={handleOpenTerminal}
-          />
-
-          {mode === "explorer" && inspectorOpen && (
-            <InspectorPane
-              hit={selectedHit}
-              onOpen={handleOpen}
-              onReveal={handleReveal}
-              onCopyPath={handleCopyPath}
-              onOpenTerminal={handleOpenTerminal}
+          {mode === "explorer" && activeView === "storage" ? (
+            <StorageView
+              onFilterFolder={(folderPath) => {
+                const leaf = folderPath.split(/[\\/]/).filter(Boolean).pop() ?? folderPath;
+                setActiveView("search");
+                setQuery(`path:"${leaf}" `);
+                inputRef.current?.focus();
+              }}
+              onOpenPath={(path) => {
+                void openItem(path).catch((e) => showToast(`No se pudo abrir: ${String(e)}`));
+              }}
+              onRevealPath={(path) => {
+                void revealItem(path).catch((e) =>
+                  showToast(`Error al abrir carpeta: ${String(e)}`)
+                );
+              }}
             />
+          ) : mode === "explorer" && activeView === "duplicates" ? (
+            <DuplicatesView
+              onOpenPath={(path) => {
+                void openItem(path).catch((e) => showToast(`No se pudo abrir: ${String(e)}`));
+              }}
+              onRevealPath={(path) => {
+                void revealItem(path).catch((e) =>
+                  showToast(`Error al abrir carpeta: ${String(e)}`)
+                );
+              }}
+              onCopyPath={(path) => {
+                void navigator.clipboard.writeText(path);
+                showToast("Ruta copiada al portapapeles");
+              }}
+            />
+          ) : (
+            <>
+              <ResultsList
+                query={query}
+                totalHits={totalHits}
+                itemsByIndex={itemsByIndex}
+                selectedIndex={selectedIndex}
+                compact={mode === "launcher"}
+                onSelectIndex={setSelectedIndex}
+                onRequestRange={handleRequestRange}
+                onOpen={handleOpen}
+                onReveal={handleReveal}
+                onCopyPath={handleCopyPath}
+                onCopyName={handleCopyName}
+                onOpenTerminal={handleOpenTerminal}
+              />
+
+              {mode === "explorer" && inspectorOpen && (
+                <InspectorPane
+                  hit={selectedHit}
+                  onOpen={handleOpen}
+                  onReveal={handleReveal}
+                  onCopyPath={handleCopyPath}
+                  onOpenTerminal={handleOpenTerminal}
+                />
+              )}
+            </>
           )}
         </main>
 

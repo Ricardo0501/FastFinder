@@ -42,7 +42,7 @@ export function SearchBar({
           type="text"
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
-          placeholder='Busca archivos al instante... (ej. ext:pdf factura, size:>50mb, ~config)'
+          placeholder='Busca archivos o contenido... (ej. ext:rs content:"fn main", size:>50mb, ~config)'
           spellCheck={false}
           autoFocus
           className="w-full bg-transparent text-[15px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
