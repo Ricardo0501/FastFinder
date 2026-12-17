@@ -2,7 +2,8 @@
 
 use crate::state::{trigger_rescan, AppState, IndexStatusDto};
 use ff_core::VolumeInfo;
-use ff_preview::PreviewPayload;
+use ff_index::{analyze_storage as compute_storage_report, StorageReport};
+use ff_preview::{find_duplicates as compute_duplicates_report, DuplicateReport, PreviewPayload};
 use ff_query::parse_query;
 use ff_search::{SearchEngine, SearchOptions, SearchResponse, SortMode};
 use ff_service::ServiceClient;
@@ -123,6 +124,41 @@ pub async fn preview_file(path: String) -> Result<PreviewPayload, String> {
     })
     .await
     .map_err(|e| format!("preview task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn analyze_storage(state: State<'_, Arc<AppState>>) -> Result<StorageReport, String> {
+    let state_arc = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let live = state_arc.live.load_full();
+        let snap = live.snapshot();
+        compute_storage_report(&snap.base, 25, 25)
+    })
+    .await
+    .map_err(|e| format!("storage analysis failed: {e}"))
+}
+
+#[tauri::command]
+pub async fn find_duplicates(
+    state: State<'_, Arc<AppState>>,
+    min_size_bytes: u64,
+    max_groups: usize,
+) -> Result<DuplicateReport, String> {
+    let state_arc = Arc::clone(&state);
+    let my_gen = state_arc.cancel_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        let live = state_arc.live.load_full();
+        let snap = live.snapshot();
+        compute_duplicates_report(
+            &snap.base,
+            min_size_bytes,
+            max_groups,
+            &state_arc.cancel_gen,
+            my_gen,
+        )
+    })
+    .await
+    .map_err(|e| format!("duplicate scan failed: {e}"))
 }
 
 #[tauri::command]

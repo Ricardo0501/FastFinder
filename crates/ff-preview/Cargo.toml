@@ -6,6 +6,10 @@ license.workspace = true
 
 [dependencies]
 base64.workspace = true
+blake3.workspace = true
 ff-core.workspace = true
+ff-index.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
 serde.workspace = true
 zip.workspace = true

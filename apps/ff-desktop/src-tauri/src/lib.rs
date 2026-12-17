@@ -135,6 +135,8 @@ pub fn run() {
             commands::open_item,
             commands::reveal_item,
             commands::preview_file,
+            commands::analyze_storage,
+            commands::find_duplicates,
             commands::open_terminal_at,
             commands::set_ui_mode,
             commands::hide_main_window,

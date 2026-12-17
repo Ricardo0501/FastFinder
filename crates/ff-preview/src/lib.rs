@@ -2,9 +2,12 @@
 //! archives, folders, PDFs, and binary hex dumps.
 
 pub mod archive;
+pub mod duplicates;
 pub mod folder;
 pub mod image_meta;
 pub mod text;
+
+pub use duplicates::{find_duplicates, DuplicateGroup, DuplicateReport};
 
 use ff_core::{FfError, FfResult};
 use serde::{Deserialize, Serialize};

@@ -2,6 +2,58 @@ export type SortMode = "Relevance" | "NameAsc" | "SizeDesc" | "ModifiedDesc";
 
 export type UiMode = "launcher" | "explorer";
 
+export type ActiveView = "search" | "storage" | "duplicates";
+
+export interface CategoryUsage {
+  category: string;
+  bytes: number;
+  file_count: number;
+  percent: number;
+}
+
+export interface FolderUsage {
+  entry_id: number;
+  name: string;
+  path: string;
+  bytes: number;
+  file_count: number;
+  percent: number;
+}
+
+export interface LargeFile {
+  entry_id: number;
+  name: string;
+  path: string;
+  bytes: number;
+}
+
+export interface StorageReport {
+  total_bytes: number;
+  total_files: number;
+  total_dirs: number;
+  elapsed_us: number;
+  categories: CategoryUsage[];
+  top_folders: FolderUsage[];
+  top_files: LargeFile[];
+}
+
+export interface DuplicateGroup {
+  hash_short: string;
+  size_bytes: number;
+  wasted_bytes: number;
+  files: string[];
+}
+
+export interface DuplicateReport {
+  total_groups: number;
+  total_duplicate_files: number;
+  total_wasted_bytes: number;
+  candidates_hashed: number;
+  elapsed_ms: number;
+  cancelled: boolean;
+  groups: DuplicateGroup[];
+}
+
 export interface SearchHit {
   entry_id: number;
   name: string;

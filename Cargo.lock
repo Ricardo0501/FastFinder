@@ -916,12 +916,13 @@ dependencies = [
 
 [[package]]
 name = "ff-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "ff-core",
  "ff-index",
  "ff-platform",
+ "ff-preview",
  "ff-query",
  "ff-search",
  "ff-service",
@@ -929,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "ff-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -937,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "ff-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arc-swap",
  "ff-core",
@@ -959,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "ff-index"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arc-swap",
  "blake3",
@@ -973,7 +974,7 @@ dependencies = [
 
 [[package]]
 name = "ff-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ff-core",
  "libc",
@@ -986,24 +987,28 @@ dependencies = [
 
 [[package]]
 name = "ff-preview"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
+ "blake3",
  "ff-core",
+ "ff-index",
+ "rayon",
+ "rustc-hash",
  "serde",
  "zip",
 ]
 
 [[package]]
 name = "ff-query"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ff-core",
 ]
 
 [[package]]
 name = "ff-search"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ff-core",
  "ff-index",
@@ -1018,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "ff-service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "ff-core",

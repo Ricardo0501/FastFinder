@@ -94,3 +94,17 @@
   - `npm run build`: OK (`3.26s`), `cargo fmt --all -- --check`: OK, `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias.
   - `cargo test --workspace`: 28/28 tests en verde (`ff-platform`: +4 tests nuevos en `unix_common` + tests nativos Linux/macOS listos para CI).
 - **Siguiente:** Push de `develop` para validar CI 3-OS y continuar con Fase 6 (Analizador visual de espacio, Cazador de duplicados `BLAKE3` y release `v0.2.0`).
+
+### [008] 2026-12-16 — Fase 6: Analizador de Espacio, Duplicados BLAKE3 y Release v0.2.0
+- **Fase:** Fase 6 + Release `v0.2.0`
+- **Cambios:**
+  - `ff-index/src/analytics.rs`: `analyze_storage` O(N) directo en RAM sobre el árbol SoA (categorías, carpetas más pesadas y archivos más grandes).
+  - `ff-preview/src/duplicates.rs`: `find_duplicates` en 3 etapas (tamaño exacto en RAM → `BLAKE3` parcial 4 KB head+tail → `BLAKE3` completo en paralelo con cancelación `AtomicU64`).
+  - `apps/ff-desktop`: añadidos comandos `analyze_storage` y `find_duplicates`, vistas visuales `StorageView.tsx` y `DuplicatesView.tsx`, y selector en `Sidebar.tsx`.
+  - `ff-cli`: añadidos subcomandos `analyze` y `duplicates`.
+  - Actualizada versión a `0.2.0` en `Cargo.toml`, `package.json`, `tauri.conf.json` y actualizado `README.md`; merge `develop -> main`, tag `v0.2.0` y push a GitHub.
+- **Verificación:**
+  - `npm run build`: OK (`3.17s`), `cargo fmt --all -- --check`: OK, `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias.
+  - `cargo test --workspace`: 30/30 tests en verde (`ff-index`: +1, `ff-preview`: +1).
+  - `ff-cli analyze --path crates`: `0.06 ms`; `ff-cli duplicates --path crates`: `0 ms`.
+- **Siguiente:** Monitorear workflow `Release Installers` para `v0.2.0` en GitHub Actions y validar instaladores descargables.
