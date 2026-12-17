@@ -68,3 +68,17 @@
 - **Verificación:**
   - `npm run build` (`4.04s`), `cargo fmt --all -- --check` (OK), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), `cargo test --workspace` (19/19 OK).
 - **Siguiente:** Push a GitHub (`main`, `develop`, `v0.1.0`) y continuar con Fase 4 (`ff-preview`, Frecency, `content:"..."`).
+
+### [006] 2026-12-16 — Fase 4: Quick Preview Enriquecido, Ranking Frecency y Búsqueda content:"..."
+- **Fase:** Fase 4 (en rama `develop`)
+- **Cambios:**
+  - Creado crate `crates/ff-preview` (pure Rust) con previews acotados para texto/código (`64 KB`), imágenes (`PNG`/`JPEG`/`GIF` con dimensiones + base64), archivos `.zip` sin descomprimir, carpetas, PDF y hex dump binario.
+  - Añadido `Term::Content` (`content:"..."` / `contenido:"..."`) en `ff-query`.
+  - Implementados `FrecencyStore` (`crates/ff-search/src/frecency.rs`, half-life 7 días + gating O(1) por basename) y búsqueda de contenido en 2 etapas (`rayon` + `memchr`) con extracción de `snippet` en `SearchHit`.
+  - Conectados `preview_file`, persistencia `frecency.json`, `InspectorPane` vivo y snippets en `ResultsList` en `apps/ff-desktop`.
+- **Verificación:**
+  - `npm run build` (`tsc --noEmit && vite build`): OK en `4.21s`.
+  - `cargo fmt --all -- --check`: OK.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: 0 advertencias en 9 crates.
+  - `cargo test --workspace`: 24/24 tests en verde (`ff-preview`: 1, `ff-query`: +1, `ff-search`: +3).
+- **Siguiente:** Push de `develop` (si el usuario lo desea) y Fase 5 (motores nativos macOS `getattrlistbulk`/`FSEvents` y Linux `getdents64`/`fanotify`).

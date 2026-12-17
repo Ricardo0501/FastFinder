@@ -10,6 +10,7 @@ export interface SearchHit {
   mtime_secs: number;
   is_dir: boolean;
   score: number;
+  snippet?: string | null;
 }
 
 export interface SearchResponse {
@@ -47,3 +48,65 @@ export interface FilterPill {
   token: string;
   hint: string;
 }
+
+export interface ArchiveEntry {
+  name: string;
+  compressed_size: number;
+  uncompressed_size: number;
+  is_dir: boolean;
+}
+
+export interface FolderChild {
+  name: string;
+  is_dir: boolean;
+  size: number;
+}
+
+export type PreviewPayload =
+  | {
+      kind: "text";
+      language: string;
+      content: string;
+      total_lines: number;
+      truncated: boolean;
+      byte_size: number;
+    }
+  | {
+      kind: "image";
+      mime: string;
+      data_uri: string;
+      width: number | null;
+      height: number | null;
+      byte_size: number;
+    }
+  | {
+      kind: "archive";
+      format: string;
+      total_entries: number;
+      total_uncompressed: number;
+      entries: ArchiveEntry[];
+      truncated: boolean;
+    }
+  | {
+      kind: "folder";
+      direct_files: number;
+      direct_dirs: number;
+      immediate_bytes: number;
+      truncated: boolean;
+      top_children: FolderChild[];
+    }
+  | {
+      kind: "pdf";
+      version: string;
+      byte_size: number;
+    }
+  | {
+      kind: "binary";
+      byte_size: number;
+      hex_preview: string;
+    }
+  | {
+      kind: "unsupported";
+      reason: string;
+      byte_size: number;
+    };

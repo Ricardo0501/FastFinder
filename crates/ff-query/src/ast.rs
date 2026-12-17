@@ -38,6 +38,7 @@ pub enum Term {
     OnlyFolders,
     OnlyFiles,
     PathContains(String),
+    Content(String),
 }
 
 /// Byte-size comparison predicate.

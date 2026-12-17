@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { IndexStatus, SearchResponse, SortMode, UiMode, VolumeInfo } from "./types";
+import type {
+  IndexStatus,
+  PreviewPayload,
+  SearchResponse,
+  SortMode,
+  UiMode,
+  VolumeInfo,
+} from "./types";
 
 const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -63,6 +70,20 @@ export async function listSystemVolumes(): Promise<VolumeInfo[]> {
 export async function openItem(path: string): Promise<void> {
   if (!isTauri()) return;
   return invoke("open_item", { path });
+}
+
+export async function previewFile(path: string): Promise<PreviewPayload> {
+  if (!isTauri()) {
+    return {
+      kind: "text",
+      language: "markdown",
+      content: "# FastFinder Quick Preview\nVista previa simulada en navegador.",
+      total_lines: 2,
+      truncated: false,
+      byte_size: 64,
+    };
+  }
+  return invoke<PreviewPayload>("preview_file", { path });
 }
 
 export async function revealItem(path: string): Promise<void> {

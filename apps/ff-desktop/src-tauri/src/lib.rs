@@ -134,6 +134,7 @@ pub fn run() {
             commands::list_system_volumes,
             commands::open_item,
             commands::reveal_item,
+            commands::preview_file,
             commands::open_terminal_at,
             commands::set_ui_mode,
             commands::hide_main_window,
